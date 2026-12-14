@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>独立自由图片验收对比器 · 拖拽 / 固定 / 瞬切 / 实时热力图 / 绿幕试抠</title>
+<style>
+  :root {
+    --bg: #0d1017;
+    --panel: #151a25;
+    --panel2: #111520;
+    --border: #283044;
+    --accent: #a78bfa;
+    --accent2: #38bdf8;
+    --text: #e8ecf7;
+    --muted: #8c98b5;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --danger: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; font-size: 13px; }
+  .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+
+  /* Top Bar */
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.2px; }
+  .brand .tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(167,139,250,0.16); color: #d6c8ff; border: 1px solid rgba(167,139,250,0.35); }
+  .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 7px;
+    border: 1px solid var(--border); background: #1c2233; color: var(--text); cursor: pointer; font-size: 12px;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    user-select: none;
+  }
+  .btn:hover { background: #262e45; border-color: #3a4563; }
+  .btn.active { background: var(--accent); color: #0b0e16; border-color: var(--accent); font-weight: 600; }
+  .btn.pinned { background: rgba(251,191,36,0.18); color: #fde68a; border-color: rgba(251,191,36,0.6); font-weight: 600; }
+  .btn.danger:hover { background: rgba(251,113,133,0.2); border-color: var(--danger); color: #fecdd3; }
+  .btn.ok.active { background: rgba(74,222,128,0.22); color: #86efac; border-color: var(--ok); }
+  .btn.sm { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+
+  /* Main Layout */
+  .main { display: grid; grid-template-columns: 1fr 330px; min-height: 0; }
+  .stage-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+  /* Toolbar */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--border); font-size: 12px;
+  }
+  .sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+  .group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .lbl { color: var(--muted); font-size: 11px; }
+
+  /* Viewport */
+  .viewport {
+    flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 45%, #161b28 0%, #0c0f16 100%);
+    user-select: none;
+  }
+  .viewport.drag-over::after {
+    content: "松开即可导入图片（拖到左侧=图A，右侧=图B；若一侧已固定则自动填未固定侧）";
+    position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 14px;
+    background: rgba(15, 18, 28, 0.78); color: #e9ddff; font-size: 15px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 40;
+    text-align: center; padding: 24px;
+  }
+  .drop-guide {
+    position: absolute; inset: 0; display: none; pointer-events: none; z-index: 35;
+  }
+  .viewport.drag-split .drop-guide { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; }
+  .drop-half {
+    border: 2px dashed rgba(167,139,250,0.65); border-radius: 14px; background: rgba(16, 20, 34, 0.72);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    font-size: 15px; font-weight: 600; color: #dcd0ff;
+  }
+  .drop-half.hot { border-color: #38bdf8; background: rgba(56,189,248,0.18); color: #fff; }
+  .drop-half.locked { border-color: rgba(251,191,36,0.45); color: #fde68a; opacity: 0.65; }
+
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+    padding: 36px 42px; border: 2px dashed var(--border); border-radius: 16px; background: rgba(21,26,37,0.7);
+    max-width: 560px;
+  }
+  .empty-state h2 { margin: 0; font-size: 17px; color: #e2d9ff; }
+  .empty-state p { margin: 0; color: var(--muted); line-height: 1.7; font-size: 12.5px; }
+  .empty-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+  /* Stage Canvas Box */
+  .stage-transform { position: relative; transform-origin: center center; will-change: transform; }
+  .canvas-box {
+    position: relative; box-shadow: 0 14px 44px rgba(0,0,0,0.65); border: 1px solid #323c56; overflow: hidden;
+  }
+  .canvas-box.bg-white { background: #ffffff; }
+  .canvas-box.bg-black { background: #121218; }
+  .canvas-box.bg-magenta { background: #ff00ff; }
+  .canvas-box.bg-checker { background: repeating-conic-gradient(#2d3342 0% 25%, #1e222e 0% 50%) 50% / 16px 16px; }
+  .canvas-box.bg-gray { background: #7f838c; }
+  .canvas-box canvas, .canvas-box img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+  }
+  .canvas-box.crisp canvas, .canvas-box.crisp img { image-rendering: pixelated; }
+
+  .divider {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); cursor: ew-resize; z-index: 15;
+    box-shadow: 0 0 10px rgba(167,139,250,0.95);
+  }
+  .divider.horiz { top: 50%; left: 0; right: 0; bottom: auto; width: auto; height: 2px; cursor: ns-resize; }
+  .divider::after {
+    content: "↔"; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: var(--accent); color: #0c0f18; font-weight: 700; width: 26px; height: 26px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 12px;
+  }
+  .divider.horiz::after { content: "↕"; }
+
+  /* Side-by-side mode */
+  .sbs-wrap { display: none; gap: 12px; align-items: center; justify-content: center; }
+  .sbs-wrap.active { display: flex; }
+
+  /* Floating Badges */
+  .hud-badge {
+    position: absolute; top: 10px; padding: 4px 10px; border-radius: 7px;
+    background: rgba(12,15,24,0.82); border: 1px solid rgba(255,255,255,0.1);
+    color: #fff; font-size: 11.5px; z-index: 20; pointer-events: none; backdrop-filter: blur(4px);
+    max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hud-badge.left { left: 12px; }
+  .hud-badge.right { right: 12px; }
+  .hud-bottom {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    padding: 4px 12px; border-radius: 999px; background: rgba(12,15,24,0.82);
+    border: 1px solid rgba(255,255,255,0.1); color: #cbd5f0; font-size: 11px; z-index: 20; pointer-events: none;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--panel); border-left: 1px solid var(--border); padding: 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .slot-card {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .slot-card.drag-hot { border-color: var(--accent2); background: rgba(56,189,248,0.12); }
+  .slot-card.is-pinned { border-color: rgba(251,191,36,0.55); }
+  .slot-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+  .slot-title { font-weight: 600; font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.a { background: #38bdf8; }
+  .dot.b { background: #a78bfa; }
+  .slot-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .slot-body { display: grid; grid-template-columns: 60px 1fr; gap: 10px; align-items: center; }
+  .thumb {
+    width: 60px; height: 60px; border-radius: 7px; border: 1px dashed var(--border);
+    background: repeating-conic-gradient(#242938 0% 25%, #171b25 0% 50%) 50% / 10px 10px;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
+    color: var(--muted); font-size: 10px; text-align: center;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; }
+  .slot-meta { min-width: 0; font-size: 11.5px; line-height: 1.5; }
+  .slot-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .slot-sub { color: var(--muted); font-size: 11px; }
+  .slot-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed #232a3d; }
+
+  .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .card h3 { margin: 0 0 8px; font-size: 12.5px; color: #d6c8ff; display: flex; align-items: center; justify-content: space-between; }
+  .kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #202738; font-size: 11.5px; }
+  .kv:last-child { border-bottom: none; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-weight: 600; text-align: right; }
+
+  /* Queue List */
+  .queue-list { display: flex; flex-direction: column; gap: 5px; max-height: 185px; overflow-y: auto; }
+  .q-item {
+    display: grid; grid-template-columns: 32px 1fr auto; gap: 8px; align-items: center;
+    padding: 5px 6px; border-radius: 7px; border: 1px solid transparent; background: #161b29; cursor: pointer;
+  }
+  .q-item:hover { border-color: #36415e; }
+  .q-item.active { border-color: var(--accent); background: rgba(167,139,250,0.14); }
+  .q-item img { width: 32px; height: 32px; object-fit: contain; border-radius: 4px; background: #0f131d; }
+  .q-name { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-btns { display: flex; gap: 3px; }
+
+  /* Nudge controls */
+  .nudge-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11.5px; }
+  .hint { color: var(--muted); font-size: 11px; line-height: 1.65; }
+  input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+  .hidden-input { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <h1>独立自由图片验收对比器</h1>
+      <span class="tag">离线单文件 · 支持拖拽/固定/瞬切/热力图/绿幕试抠</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btnImportBoth" title="一次选择1或2张图导入">📂 导入图片</button>
+      <button class="btn" id="btnImportQueue" title="批量导入多张候选图到下方队列，搭配固定图逐张秒审">📚 批量导入候选</button>
+      <button class="btn" id="btnSwap" title="左右图互换 (快捷键 X)">⇄ 左右互换 (X)</button>
+      <button class="btn danger" id="btnClearUnlocked" title="仅撤下未固定的图片">🧹 清空未固定</button>
+      <button class="btn danger" id="btnClearAll" title="解锁并清空左右图">✕ 全部撤下</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <section class="stage-col">
+      <div class="toolbar">
+        <div class="group">
+          <span class="lbl">模式</span>
+          <button class="btn active" data-mode="split">滑动分界</button>
+          <button class="btn" data-mode="overlay">半透明叠底</button>
+          <button class="btn" data-mode="flicker">闪烁瞬切 (空格)</button>
+          <button class="btn" data-mode="heat">实时热力图</button>
+          <button class="btn" data-mode="sbs">并排同步</button>
+        </div>
+        <div class="sep"></div>
+        <div class="group">
+          <span class="lbl">底色</span>
+          <button class="btn active" data-bg="bg-white">白</button>
+          <button class="btn" data-bg="bg-black">黑</button>
+          <button class="btn" data-bg="bg-magenta">洋红</button>
+          <button class="btn" data-bg="bg-checker">棋盘</button>
+          <button class="btn" data-bg="bg-gray">中灰</button>
+        </div>
+        <div class="sep"></div>
+        <div class="group">
+          <span class="lbl">视图</span>
+          <button class="btn sm" id="btnZoomFit">适配</button>
+          <button class="btn sm" data-scale="1">1×</button>
+          <button class="btn sm" data-scale="2">2×</button>
+          <button class="btn sm" data-scale="4">4×</button>
+          <button class="btn sm" id="btnOrient" title="切换左右分界 / 上下分界">↕ 横/竖分界</button>
+          <label class="btn sm" style="gap:4px;"><input type="checkbox" id="crispCheck" /> 像素锐利</label>
+        </div>
+        <div class="group" id="alphaWrap" style="display:none;">
+          <div class="sep"></div>
+          <span class="lbl">右图透明度</span>
+          <input type="range" id="alphaRange" min="0" max="100" value="50" style="width:90px;" />
+          <span id="alphaVal" style="min-width:30px;">50%</span>
+        </div>
+        <div class="group" id="heatWrap" style="display:none;">
+          <div class="sep"></div>
+          <span class="lbl">放大倍率</span>
+          <select id="heatGain" class="btn sm">
+            <option value="2">2×</option>
+            <option value="4" selected>4× (推荐)</option>
+            <option value="8">8× (极敏)</option>
+            <option value="16">16× (找1px噪点)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="viewport" id="viewport">
+        <div class="drop-guide" id="dropGuide">
+          <div class="drop-half" id="dropHalfA">放开 → 导入到【左图 A（基准）】</div>
+          <div class="drop-half" id="dropHalfB">放开 → 导入到【右图 B（候选）】</div>
+        </div>
+
+        <div class="empty-state" id="emptyState">
+          <h2>把图片直接拖到这里就能开始验收</h2>
+          <p>
+            • 拖到画面<b>左半边 / 右半边</b>分别放入图 A / 图 B；一次拖入 2 张自动左右配对。<br/>
+            • 在右侧点<b>「📌 固定」</b>锁住母图，之后拖入任何单张新图都会自动替换未固定侧。<br/>
+            • 支持 <b>Ctrl+V</b> 剪贴板粘贴、<b>空格键</b>瞬切找 1px 偏移、<b>滚轮缩放 + 右键/Shift拖拽平移</b>，以及一键<b>纯绿幕试抠</b>。
+          </p>
+          <div class="empty-btns">
+            <button class="btn active" id="emptyPickA">导入左图 A (基准)</button>
+            <button class="btn" id="emptyPickB">导入右图 B (候选)</button>
+            <button class="btn" id="emptyPickQueue">批量导入候选队列</button>
+          </div>
+        </div>
+
+        <div class="stage-transform" id="stageTransform" style="display:none;">
+          <div class="canvas-box bg-white" id="box">
+            <canvas id="cvA"></canvas>
+            <canvas id="cvB"></canvas>
+            <canvas id="cvHeat" style="display:none;"></canvas>
+            <div class="divider" id="divider" style="left:50%;"></div>
+          </div>
+          <div class="sbs-wrap" id="sbsWrap">
+            <div class="canvas-box bg-white" id="sbsBoxA"><canvas id="sbsCvA"></canvas></div>
+            <div class="canvas-box bg-white" id="sbsBoxB"><canvas id="sbsCvB"></canvas></div>
+          </div>
+        </div>
+
+        <div class="hud-badge left" id="badgeL" style="display:none;"></div>
+        <div class="hud-badge right" id="badgeR" style="display:none;"></div>
+        <div class="hud-bottom" id="hudBottom" style="display:none;"></div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <!-- Slot A -->
+      <div class="slot-card" id="cardA">
+        <div class="slot-head">
+          <div class="slot-title"><span class="dot a"></span>左图 A（基准 / 原图）</div>
+          <div class="slot-actions">
+            <button class="btn sm" id="pinA" title="固定左图，拖入新图时不会被覆盖">📌 固定</button>
+            <button class="btn sm" id="pickA">导入</button>
+            <button class="btn sm danger" id="removeA" title="快速撤下左图">✕ 撤下</button>
+          </div>
+        </div>
+        <div class="slot-body">
+          <div class="thumb" id="thumbA" title="点击导入或直接拖图到此">拖入<br/>左图 A</div>
+          <div class="slot-meta">
+            <div class="slot-name" id="nameA">未载入</div>
+            <div class="slot-sub" id="infoA">拖入文件 / 点击导入 / Ctrl+V</div>
+          </div>
+        </div>
+        <div class="slot-foot">
+          <label class="btn sm" style="gap:4px;"><input type="checkbox" id="keyA" /> 试抠绿幕</label>
+          <span class="slot-sub" id="keyInfoA"></span>
+        </div>
+      </div>
+
+      <!-- Slot B -->
+      <div class="slot-card" id="cardB">
+        <div class="slot-head">
+          <div class="slot-title"><span class="dot b"></span>右图 B（候选 / 新图）</div>
+          <div class="slot-actions">
+            <button class="btn sm" id="pinB" title="固定右图，拖入新图时不会被覆盖">📌 固定</button>
+            <button class="btn sm" id="pickB">导入</button>
+            <button class="btn sm danger" id="removeB" title="快速撤下右图">✕ 撤下</button>
+          </div>
+        </div>
+        <div class="slot-body">
+          <div class="thumb" id="thumbB" title="点击导入或直接拖图到此">拖入<br/>右图 B</div>
+          <div class="slot-meta">
+            <div class="slot-name" id="nameB">未载入</div>
+            <div class="slot-sub" id="infoB">拖入文件 / 点击导入 / Ctrl+V</div>
+          </div>
+        </div>
+        <div class="slot-foot">
+          <label class="btn sm" style="gap:4px;"><input type="checkbox" id="keyB" /> 试抠绿幕</label>
+          <span class="slot-sub" id="keyInfoB"></span>
+        </div>
+      </div>
+
+      <!-- Candidate Queue -->
+      <div class="card" id="queueCard">
+        <h3>
+          <span>候选图队列 (<span id="queueCount">0</span>)</span>
+          <span style="display:flex;gap:4px;">
+            <button class="btn sm" id="btnPrevQ" title="上一张 (←)">←</button>
+            <button class="btn sm" id="btnNextQ" title="下一张 (→)">→</button>
+            <button class="btn sm danger" id="btnClearQ" title="清空队列">清空</button>
+          </span>
+        </h3>
+        <div class="hint" id="queueEmptyHint">可一次拖入/导入多张候选图；点列表或按 <b>← / →</b> 键快速切图对照固定母图。</div>
+        <div class="queue-list" id="queueList"></div>
+      </div>
+
+      <!-- Real-time Metrics -->
+      <div class="card">
+        <h3>实时像素差异统计</h3>
+        <div id="statsBox">
+          <div class="hint">载入左右两张图后自动计算尺寸比对、均值差（MAD）与最大通道差。</div>
+        </div>
+      </div>
+
+      <!-- Pixel Nudge Alignment -->
+      <div class="card">
+        <h3>
+          <span>右图 B 微调对齐（排查偏移）</span>
+          <button class="btn sm" id="btnResetNudge">归零</button>
+        </h3>
+        <div class="nudge-row">
+          <button class="btn sm" data-nudge="0,-1">↑</button>
+          <button class="btn sm" data-nudge="0,1">↓</button>
+          <button class="btn sm" data-nudge="-1,0">←</button>
+          <button class="btn sm" data-nudge="1,0">→</button>
+          <span class="slot-sub" id="nudgeVal">dx=0, dy=0 px</span>
+        </div>
+      </div>
+
+      <!-- Shortcuts -->
+      <div class="card">
+        <h3>快捷键速查</h3>
+        <div class="hint">
+          • <b>空格 Space</b>：闪烁瞬切（左图 ↔ 右图）<br/>
+          • <b>1 / 2 / 3 / 4 / 5</b>：切分界 / 叠底 / 瞬切 / 热力图 / 并排<br/>
+          • <b>X</b>：左右互换 · <b>Q / W</b>：切上一张 / 下一张队列图<br/>
+          • <b>滚轮</b>：缩放 · <b>右键拖拽 / Shift+左键</b>：平移画布<br/>
+          • <b>Ctrl + V</b>：直接粘贴截图到未固定侧
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<input type="file" id="fileA" class="hidden-input" accept="image/*" />
+<input type="file" id="fileB" class="hidden-input" accept="image/*" />
+<input type="file" id="fileBoth" class="hidden-input" accept="image/*" multiple />
+<input type="file" id="fileQueue" class="hidden-input" accept="image/*" multiple />
+
+<script>
+const state = {
+  A: null, // { name, sizeBytes, w, h, img, rawCanvas, keyedCanvas, isGreen, bgRgb, thumbUrl }
+  B: null,
+  pinA: false,
+  pinB: false,
+  keyA: false,
+  keyB: false,
+  mode: "split", // split | overlay | flicker | heat | sbs
+  orient: "vert", // vert | horiz
+  bgCls: "bg-white",
+  splitPct: 50,
+  flickerShowB: true,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  nudgeX: 0,
+  nudgeY: 0,
+  crisp: false,
+  queue: [], // [{ name, file, url, status: ''|'pass'|'fail' }]
+  queueIdx: -1,
+};
+
+const el = id => document.getElementById(id);
+const viewport = el("viewport");
+const dropGuide = el("dropGuide");
+const dropHalfA = el("dropHalfA");
+const dropHalfB = el("dropHalfB");
+const emptyState = el("emptyState");
+const stageTransform = el("stageTransform");
+const box = el("box");
+const sbsWrap = el("sbsWrap");
+const sbsBoxA = el("sbsBoxA");
+const sbsBoxB = el("sbsBoxB");
+const cvA = el("cvA"), cvB = el("cvB"), cvHeat = el("cvHeat");
+const sbsCvA = el("sbsCvA"), sbsCvB = el("sbsCvB");
+const divider = el("divider");
+const badgeL = el("badgeL"), badgeR = el("badgeR"), hudBottom = el("hudBottom");
+
+// ---------- Client-side Fast Chroma Keyer (Linear Unmix + VFX Average Despill) ----------
+function detectAndKeyGreen(srcCanvas) {
+  const w = srcCanvas.width, h = srcCanvas.height;
+  const ctx = srcCanvas.getContext("2d", { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  // Sample top-left & top-right 16x16 corners
+  const b = Math.min(16, Math.floor(w / 8), Math.floor(h / 8));
+  let sr = 0, sg = 0, sb = 0, cnt = 0, gcnt = 0;
+  for (let y = 0; y < b; y++) {
+    for (let x = 0; x < b; x++) {
+      for (const xx of [x, w - 1 - x]) {
+        const i = (y * w + xx) * 4;
+        const r = d[i], g = d[i + 1], bl = d[i + 2], a = d[i + 3];
+        if (a < 200) continue;
+        cnt++;
+        if (g - Math.max(r, bl) > 45) { sr += r; sg += g; sb += bl; gcnt++; }
+      }
+    }
+  }
+  const isGreen = cnt > 0 && (gcnt / cnt) > 0.5;
+  const bgRgb = isGreen ? [sr / gcnt, sg / gcnt, sb / gcnt] : [0, 255, 0];
+
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const octx = out.getContext("2d");
+  const oData = octx.createImageData(w, h);
+  const od = oData.data;
+
+  const bgR = bgRgb[0], bgG = bgRgb[1], bgB = bgRgb[2];
+  const bgGdom = Math.max(1, bgG - Math.max(bgR, bgB));
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i], g = d[i + 1], bl = d[i + 2], a = d[i + 3];
+    if (a === 0) { od[i] = od[i+1] = od[i+2] = od[i+3] = 0; continue; }
+    const gdom = g - Math.max(r, bl);
+    const gavg = g - 0.5 * (r + bl);
+    const gdomNorm = gdom / bgGdom;
+    const isDarkLine = (g < 0.48 * bgG) && (gdomNorm < 0.22) && (Math.max(r, bl) < 120);
+
+    let alpha = a / 255;
+    if (!isDarkLine && gdomNorm > 0.58 && gdom > 45) {
+      alpha = 0;
+    } else if (!isDarkLine && gdom > 4) {
+      const aEst = Math.max(0, Math.min(1, 1 - (gdomNorm - 0.04) / 0.54));
+      alpha *= aEst;
+      if (alpha > 0.08) {
+        const aSafe = Math.max(alpha, 0.30);
+        r = Math.max(0, Math.min(255, (r - (1 - alpha) * bgR) / aSafe));
+        g = Math.max(0, Math.min(255, (g - (1 - alpha) * bgG) / aSafe));
+        bl = Math.max(0, Math.min(255, (bl - (1 - alpha) * bgB) / aSafe));
+      }
+    }
+    if (alpha < 0.06) {
+      od[i] = od[i+1] = od[i+2] = od[i+3] = 0;
+    } else {
+      // VFX average-limit despill
+      const gLim = Math.min(Math.max(r, bl), 0.55 * r + 0.45 * bl + 1);
+      if (g > gLim) g = gLim;
+      od[i] = r; od[i+1] = g; od[i+2] = bl; od[i+3] = Math.round(alpha * 255);
+    }
+  }
+  octx.putImageData(oData, 0, 0);
+  return { isGreen, bgRgb: bgRgb.map(v => Math.round(v)), keyedCanvas: out };
+}
+
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const raw = document.createElement("canvas");
+      raw.width = img.naturalWidth;
+      raw.height = img.naturalHeight;
+      raw.getContext("2d").drawImage(img, 0, 0);
+      const { isGreen, bgRgb, keyedCanvas } = detectAndKeyGreen(raw);
+      resolve({
+        name: file.name || "剪贴板图片.png",
+        sizeBytes: file.size || 0,
+        w: img.naturalWidth,
+        h: img.naturalHeight,
+        img,
+        rawCanvas: raw,
+        keyedCanvas,
+        isGreen,
+        bgRgb,
+        thumbUrl: url,
+      });
+    };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+async function setSlot(side, file, force = false) {
+  if (!force && ((side === "A" && state.pinA) || (side === "B" && state.pinB))) {
+    flashHud(`${side === "A" ? "左图 A" : "右图 B"} 已固定，请先取消固定再替换`);
+    return;
+  }
+  const prev = state[side];
+  if (prev && prev.thumbUrl) URL.revokeObjectURL(prev.thumbUrl);
+  const data = await loadImageFile(file);
+  state[side] = data;
+  // Auto-enable green key preview if user hadn't manually toggled? Keep manual toggle safe, just hint!
+  updateSlotUI(side);
+  renderStage(true);
+}
+
+function removeSlot(side) {
+  if ((side === "A" && state.pinA) || (side === "B" && state.pinB)) {
+    flashHud(`${side === "A" ? "左图 A" : "右图 B"} 已固定，请先点「已固定」解锁后再撤下`);
+    return;
+  }
+  if (state[side] && state[side].thumbUrl) URL.revokeObjectURL(state[side].thumbUrl);
+  state[side] = null;
+  updateSlotUI(side);
+  renderStage(false);
+}
+
+function updateSlotUI(side) {
+  const data = state[side];
+  const isPin = side === "A" ? state.pinA : state.pinB;
+  el("card" + side).classList.toggle("is-pinned", isPin);
+  const pinBtn = el("pin" + side);
+  pinBtn.classList.toggle("pinned", isPin);
+  pinBtn.textContent = isPin ? "🔒 已固定" : "📌 固定";
+
+  const thumb = el("thumb" + side);
+  const nameEl = el("name" + side);
+  const infoEl = el("info" + side);
+  const keyInfo = el("keyInfo" + side);
+  el("key" + side).checked = side === "A" ? state.keyA : state.keyB;
+
+  if (!data) {
+    thumb.innerHTML = side === "A" ? "拖入<br/>左图 A" : "拖入<br/>右图 B";
+    nameEl.textContent = "未载入";
+    infoEl.textContent = "拖入文件 / 点击导入 / Ctrl+V";
+    keyInfo.textContent = "";
+  } else {
+    thumb.innerHTML = `<img src="${data.thumbUrl}" alt="" />`;
+    nameEl.textContent = data.name;
+    nameEl.title = data.name;
+    const kb = data.sizeBytes ? ` · ${(data.sizeBytes / 1024).toFixed(1)} KB` : "";
+    infoEl.textContent = `${data.w} × ${data.h}${kb}`;
+    keyInfo.textContent = data.isGreen ? `检出绿幕 [${data.bgRgb.join(",")}]` : "非绿幕图";
+    keyInfo.style.color = data.isGreen ? "#4ade80" : "var(--muted)";
+  }
+}
+
+function getActiveCanvas(side) {
+  const data = state[side];
+  if (!data) return null;
+  const useKey = side === "A" ? state.keyA : state.keyB;
+  return useKey ? data.keyedCanvas : data.rawCanvas;
+}
+
+// ---------- Stage Rendering & Real-Time Heatmap ----------
+let lastBaseW = 0, lastBaseH = 0;
+
+function renderStage(autoFit = false) {
+  const hasAny = !!(state.A || state.B);
+  emptyState.style.display = hasAny ? "none" : "flex";
+  stageTransform.style.display = hasAny ? "block" : "none";
+  badgeL.style.display = hasAny ? "block" : "none";
+  hudBottom.style.display = hasAny ? "block" : "none";
+  if (!hasAny) {
+    badgeR.style.display = "none";
+    el("statsBox").innerHTML = '<div class="hint">载入左右两张图后自动计算尺寸比对、均值差（MAD）与最大通道差。</div>';
+    return;
+  }
+
+  const w = Math.max(state.A ? state.A.w : 0, state.B ? state.B.w : 0);
+  const h = Math.max(state.A ? state.A.h : 0, state.B ? state.B.h : 0);
+
+  // Display base size scaled cleanly to fit max ~768px logical box before zoom transform
+  const displayMax = 768;
+  const scaleToBox = Math.min(1, displayMax / Math.max(w, h));
+  const boxW = Math.round(w * scaleToBox);
+  const boxH = Math.round(h * scaleToBox);
+
+  const sizeChanged = (w !== lastBaseW || h !== lastBaseH);
+  lastBaseW = w; lastBaseH = h;
+
+  const isSbs = state.mode === "sbs";
+  box.style.display = isSbs ? "none" : "block";
+  sbsWrap.classList.toggle("active", isSbs);
+
+  const cls = "canvas-box " + state.bgCls + (state.crisp ? " crisp" : "");
+  box.className = cls;
+  sbsBoxA.className = cls;
+  sbsBoxB.className = cls;
+
+  box.style.width = boxW + "px";
+  box.style.height = boxH + "px";
+  sbsBoxA.style.width = Math.round(boxW * 0.72) + "px";
+  sbsBoxA.style.height = Math.round(boxH * 0.72) + "px";
+  sbsBoxB.style.width = Math.round(boxW * 0.72) + "px";
+  sbsBoxB.style.height = Math.round(boxH * 0.72) + "px";
+
+  // Draw canvases at native resolution for crisp pixel zoom!
+  for (const [cv, side] of [[cvA, "A"], [cvB, "B"], [sbsCvA, "A"], [sbsCvB, "B"]]) {
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    const src = getActiveCanvas(side);
+    if (src) {
+      const dx = side === "B" ? state.nudgeX : 0;
+      const dy = side === "B" ? state.nudgeY : 0;
+      ctx.drawImage(src, dx, dy, w, h);
+    }
+  }
+
+  if (autoFit && sizeChanged) fitView();
+  computeStatsAndHeat(w, h);
+  updateModePresentation();
+}
+
+function computeStatsAndHeat(w, h) {
+  const statsBox = el("statsBox");
+  if (!state.A || !state.B) {
+    cvHeat.style.display = "none";
+    statsBox.innerHTML = '<div class="hint">已载入 1 张图，再拖入另一侧图片即可实时对比与生成热力图。</div>';
+    return;
+  }
+  // Compute heatmap on downsampled <= 1024 canvas for instant <30ms responsiveness
+  const maxDim = Math.min(1024, Math.max(w, h));
+  const s = maxDim / Math.max(w, h);
+  const hw = Math.max(1, Math.round(w * s));
+  const hh = Math.max(1, Math.round(h * s));
+
+  const tA = document.createElement("canvas"); tA.width = hw; tA.height = hh;
+  const tB = document.createElement("canvas"); tB.width = hw; tB.height = hh;
+  tA.getContext("2d").drawImage(getActiveCanvas("A"), 0, 0, hw, hh);
+  tB.getContext("2d").drawImage(getActiveCanvas("B"), state.nudgeX * s, state.nudgeY * s, hw, hh);
+
+  const dA = tA.getContext("2d").getImageData(0, 0, hw, hh).data;
+  const dB = tB.getContext("2d").getImageData(0, 0, hw, hh).data;
+
+  cvHeat.width = hw; cvHeat.height = hh;
+  const hctx = cvHeat.getContext("2d");
+  const hImg = hctx.createImageData(hw, hh);
+  const hd = hImg.data;
+
+  const gain = Number(el("heatGain").value) || 4;
+  const denom = 255 / gain;
+  let sumDiff = 0, maxDiff = 0, changedPx = 0, totalPx = hw * hh;
+
+  for (let i = 0; i < dA.length; i += 4) {
+    const dr = Math.abs(dA[i] - dB[i]);
+    const dg = Math.abs(dA[i+1] - dB[i+1]);
+    const db = Math.abs(dA[i+2] - dB[i+2]);
+    const da = Math.abs(dA[i+3] - dB[i+3]);
+    const m = Math.max(dr, dg, db, da);
+    sumDiff += (dr + dg + db) / 3;
+    if (m > maxDiff) maxDiff = m;
+    if (m > 8) changedPx++;
+
+    const norm = Math.min(1, m / denom);
+    hd[i] = Math.round(Math.min(1, norm * 2) * 255);
+    hd[i+1] = Math.round(Math.max(0, 1 - Math.abs(norm - 0.5) * 2) * 255);
+    hd[i+2] = Math.round(Math.max(0, 1 - norm * 2) * 255);
+    hd[i+3] = 255;
+  }
+  hctx.putImageData(hImg, 0, 0);
+
+  const mad = (sumDiff / totalPx).toFixed(2);
+  const chgPct = ((changedPx / totalPx) * 100).toFixed(2);
+  const sameSize = (state.A.w === state.B.w && state.A.h === state.B.h);
+  statsBox.innerHTML = `
+    <div class="kv"><span class="k">分辨率匹配</span><span class="v" style="color:${sameSize ? 'var(--ok)' : 'var(--warn)'}">${state.A.w}×${state.A.h} vs ${state.B.w}×${state.B.h}</span></div>
+    <div class="kv"><span class="k">全图均值差 (MAD)</span><span class="v">${mad} / 255</span></div>
+    <div class="kv"><span class="k">最大通道差</span><span class="v">${maxDiff} / 255</span></div>
+    <div class="kv"><span class="k">变化像素占比 (Δ>8)</span><span class="v">${chgPct}%</span></div>
+  `;
+}
+
+function updateModePresentation() {
+  const m = state.mode;
+  el("alphaWrap").style.display = m === "overlay" ? "inline-flex" : "none";
+  el("heatWrap").style.display = m === "heat" ? "inline-flex" : "none";
+  divider.style.display = (m === "split" && state.A && state.B) ? "block" : "none";
+  divider.classList.toggle("horiz", state.orient === "horiz");
+  cvHeat.style.display = (m === "heat" && state.A && state.B) ? "block" : "none";
+
+  const nameA = state.A ? state.A.name : "未载入";
+  const nameB = state.B ? state.B.name : "未载入";
+
+  if (m === "split") {
+    cvA.style.opacity = "1";
+    cvB.style.opacity = "1";
+    if (state.A && state.B) {
+      if (state.orient === "vert") {
+        cvB.style.clipPath = `inset(0 0 0 ${state.splitPct}%)`;
+        divider.style.left = state.splitPct + "%";
+        divider.style.top = "0";
+      } else {
+        cvB.style.clipPath = `inset(${state.splitPct}% 0 0 0)`;
+        divider.style.top = state.splitPct + "%";
+        divider.style.left = "0";
+      }
+      badgeL.textContent = (state.orient === "vert" ? "左 A: " : "上 A: ") + nameA;
+      badgeR.textContent = (state.orient === "vert" ? "右 B: " : "下 B: ") + nameB;
+      badgeR.style.display = "block";
+    } else {
+      cvB.style.clipPath = "none";
+      badgeL.textContent = state.A ? ("图 A: " + nameA) : ("图 B: " + nameB);
+      badgeR.style.display = "none";
+    }
+  } else if (m === "overlay") {
+    cvA.style.opacity = "1";
+    cvB.style.clipPath = "none";
+    const pct = el("alphaRange").value;
+    cvB.style.opacity = (pct / 100).toFixed(2);
+    badgeL.textContent = `叠底：A(100%) + B(${pct}%) · ${nameB}`;
+    badgeR.style.display = "none";
+  } else if (m === "flicker") {
+    cvA.style.opacity = "1";
+    cvB.style.clipPath = "none";
+    const showB = state.flickerShowB && !!state.B;
+    cvB.style.opacity = showB ? "1" : "0";
+    badgeL.textContent = showB ? `当前显示【右图 B】：${nameB}（按空格切 A）` : `当前显示【左图 A】：${nameA}（按空格切 B）`;
+    badgeR.style.display = "none";
+  } else if (m === "heat") {
+    cvA.style.opacity = "1";
+    cvB.style.opacity = "0";
+    badgeL.textContent = `实时像素差异热力图（${el("heatGain").value}× · 蓝=一致，红=显著差异）`;
+    badgeR.style.display = "none";
+  } else if (m === "sbs") {
+    badgeL.textContent = `左 A: ${nameA}`;
+    badgeR.textContent = `右 B: ${nameB}`;
+    badgeR.style.display = "block";
+  }
+
+  applyTransform();
+}
+
+function applyTransform() {
+  stageTransform.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+  hudBottom.textContent = `缩放 ${Math.round(state.zoom * 100)}% · 滚轮缩放 · 右键/Shift拖拽平移 · 空格瞬切`;
+}
+
+function fitView() {
+  const vw = viewport.clientWidth - 48;
+  const vh = viewport.clientHeight - 64;
+  const target = state.mode === "sbs" ? sbsWrap : box;
+  const tw = target.offsetWidth || 512;
+  const th = target.offsetHeight || 512;
+  state.zoom = Math.max(0.2, Math.min(3, Math.min(vw / tw, vh / th)));
+  state.panX = 0;
+  state.panY = 0;
+  applyTransform();
+}
+
+let hudTimer = null;
+function flashHud(msg) {
+  hudBottom.style.display = "block";
+  hudBottom.textContent = msg;
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(() => { if (state.A || state.B) applyTransform(); else hudBottom.style.display = "none"; }, 2400);
+}
+
+// ---------- Candidate Queue ----------
+function addFilesToQueue(files) {
+  const imgs = Array.from(files).filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+  if (!imgs.length) return;
+  for (const f of imgs) {
+    state.queue.push({ name: f.name, file: f, url: URL.createObjectURL(f), status: "" });
+  }
+  renderQueue();
+  if (state.queueIdx < 0) selectQueueItem(0);
+}
+
+function renderQueue() {
+  el("queueCount").textContent = state.queue.length;
+  el("queueEmptyHint").style.display = state.queue.length ? "none" : "block";
+  const list = el("queueList");
+  list.innerHTML = "";
+  state.queue.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "q-item" + (idx === state.queueIdx ? " active" : "");
+    const statusIcon = item.status === "pass" ? "✅ " : item.status === "fail" ? "❌ " : "";
+    row.innerHTML = `
+      <img src="${item.url}" alt="" />
+      <div class="q-name" title="${item.name}">${statusIcon}${item.name}</div>
+      <div class="q-btns">
+        <button class="btn sm ok ${item.status === 'pass' ? 'active' : ''}" data-qst="pass" title="标记通过">✓</button>
+        <button class="btn sm danger ${item.status === 'fail' ? 'active' : ''}" data-qst="fail" title="标记淘汰">✕</button>
+      </div>
+    `;
+    row.onclick = e => {
+      const btn = e.target.closest("[data-qst]");
+      if (btn) {
+        e.stopPropagation();
+        const st = btn.dataset.qst;
+        item.status = item.status === st ? "" : st;
+        renderQueue();
+        return;
+      }
+      selectQueueItem(idx);
+    };
+    list.appendChild(row);
+  });
+}
+
+async function selectQueueItem(idx) {
+  if (idx < 0 || idx >= state.queue.length) return;
+  state.queueIdx = idx;
+  renderQueue();
+  // Put into whichever side is NOT pinned (prefer B if neither pinned)
+  const target = !state.pinB ? "B" : (!state.pinA ? "A" : null);
+  if (!target) {
+    flashHud("左右两侧均已固定，请先取消一侧固定以载入队列图");
+    return;
+  }
+  await setSlot(target, state.queue[idx].file);
+}
+
+// ---------- Drag & Drop Handling ----------
+function handleDroppedFiles(fileList, preferSide = null) {
+  const imgs = Array.from(fileList).filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+  if (!imgs.length) return;
+
+  if (imgs.length > 2) {
+    // 3+ files: put all into candidate queue and load first into unlocked side
+    addFilesToQueue(imgs);
+    flashHud(`已批量导入 ${imgs.length} 张图到候选队列，可用 ← / → 秒切对比`);
+    return;
+  }
+  if (imgs.length === 2 && !preferSide) {
+    if (!state.pinA && !state.pinB) {
+      setSlot("A", imgs[0]);
+      setSlot("B", imgs[1]);
+      return;
+    }
+    // If one side pinned, add both to queue so user can toggle!
+    addFilesToQueue(imgs);
+    return;
+  }
+  // Single file
+  let target = preferSide;
+  if (!target) {
+    if (state.pinA && !state.pinB) target = "B";
+    else if (state.pinB && !state.pinA) target = "A";
+    else if (!state.A) target = "A";
+    else target = "B";
+  } else {
+    // If dropped on pinned side, auto-redirect to unpinned side
+    if (target === "A" && state.pinA && !state.pinB) target = "B";
+    if (target === "B" && state.pinB && !state.pinA) target = "A";
+  }
+  setSlot(target, imgs[0]);
+}
+
+function bindCardDrop(cardEl, side) {
+  cardEl.addEventListener("dragover", e => { e.preventDefault(); e.stopPropagation(); cardEl.classList.add("drag-hot"); });
+  cardEl.addEventListener("dragleave", () => cardEl.classList.remove("drag-hot"));
+  cardEl.addEventListener("drop", e => {
+    e.preventDefault(); e.stopPropagation(); cardEl.classList.remove("drag-hot");
+    handleDroppedFiles(e.dataTransfer.files, side);
+  });
+}
+bindCardDrop(el("cardA"), "A");
+bindCardDrop(el("cardB"), "B");
+
+let dragDepth = 0;
+viewport.addEventListener("dragenter", e => {
+  e.preventDefault();
+  dragDepth++;
+  viewport.classList.add("drag-split");
+  dropHalfA.classList.toggle("locked", state.pinA);
+  dropHalfB.classList.toggle("locked", state.pinB);
+  dropHalfA.textContent = state.pinA ? "🔒 左图 A 已固定（松开将自动放入右图 B）" : "放开 → 导入到【左图 A（基准）】";
+  dropHalfB.textContent = state.pinB ? "🔒 右图 B 已固定（松开将自动放入左图 A）" : "放开 → 导入到【右图 B（候选）】";
+});
+viewport.addEventListener("dragover", e => {
+  e.preventDefault();
+  const rect = viewport.getBoundingClientRect();
+  const isLeft = (e.clientX - rect.left) < rect.width / 2;
+  dropHalfA.classList.toggle("hot", isLeft);
+  dropHalfB.classList.toggle("hot", !isLeft);
+});
+viewport.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) viewport.classList.remove("drag-split");
+});
+viewport.addEventListener("drop", e => {
+  e.preventDefault();
+  dragDepth = 0;
+  viewport.classList.remove("drag-split");
+  const rect = viewport.getBoundingClientRect();
+  const side = (e.clientX - rect.left) < rect.width / 2 ? "A" : "B";
+  handleDroppedFiles(e.dataTransfer.files, e.dataTransfer.files.length === 1 ? side : null);
+});
+
+// Paste from clipboard
+window.addEventListener("paste", e => {
+  const items = e.clipboardData?.items || [];
+  const files = [];
+  for (const it of items) {
+    if (it.type.startsWith("image/")) {
+      const f = it.getAsFile();
+      if (f) files.push(f);
+    }
+  }
+  if (files.length) handleDroppedFiles(files, null);
+});
+
+// ---------- Controls & Pointer Interaction ----------
+el("pickA").onclick = el("thumbA").onclick = el("emptyPickA").onclick = () => el("fileA").click();
+el("pickB").onclick = el("thumbB").onclick = el("emptyPickB").onclick = () => el("fileB").click();
+el("btnImportBoth").onclick = () => el("fileBoth").click();
+el("btnImportQueue").onclick = el("emptyPickQueue").onclick = () => el("fileQueue").click();
+
+el("fileA").onchange = e => { if (e.target.files[0]) setSlot("A", e.target.files[0]); e.target.value = ""; };
+el("fileB").onchange = e => { if (e.target.files[0]) setSlot("B", e.target.files[0]); e.target.value = ""; };
+el("fileBoth").onchange = e => { handleDroppedFiles(e.target.files, null); e.target.value = ""; };
+el("fileQueue").onchange = e => { addFilesToQueue(e.target.files); e.target.value = ""; };
+
+el("pinA").onclick = () => { state.pinA = !state.pinA; updateSlotUI("A"); };
+el("pinB").onclick = () => { state.pinB = !state.pinB; updateSlotUI("B"); };
+el("removeA").onclick = () => removeSlot("A");
+el("removeB").onclick = () => removeSlot("B");
+
+el("keyA").onchange = e => { state.keyA = e.target.checked; renderStage(false); };
+el("keyB").onchange = e => { state.keyB = e.target.checked; renderStage(false); };
+
+el("btnSwap").onclick = () => {
+  [state.A, state.B] = [state.B, state.A];
+  [state.pinA, state.pinB] = [state.pinB, state.pinA];
+  [state.keyA, state.keyB] = [state.keyB, state.keyA];
+  updateSlotUI("A"); updateSlotUI("B");
+  renderStage(false);
+};
+el("btnClearUnlocked").onclick = () => {
+  if (!state.pinA) removeSlot("A");
+  if (!state.pinB) removeSlot("B");
+};
+el("btnClearAll").onclick = () => {
+  state.pinA = false; state.pinB = false;
+  removeSlot("A"); removeSlot("B");
+  updateSlotUI("A"); updateSlotUI("B");
+};
+
+el("btnPrevQ").onclick = () => { if (state.queue.length) selectQueueItem((state.queueIdx - 1 + state.queue.length) % state.queue.length); };
+el("btnNextQ").onclick = () => { if (state.queue.length) selectQueueItem((state.queueIdx + 1) % state.queue.length); };
+el("btnClearQ").onclick = () => {
+  state.queue.forEach(it => URL.revokeObjectURL(it.url));
+  state.queue = []; state.queueIdx = -1;
+  renderQueue();
+};
+
+document.querySelectorAll("[data-mode]").forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll("[data-mode]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.mode = b.dataset.mode;
+    renderStage(false);
+  };
+});
+document.querySelectorAll("[data-bg]").forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll("[data-bg]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.bgCls = b.dataset.bg;
+    renderStage(false);
+  };
+});
+document.querySelectorAll("[data-scale]").forEach(b => {
+  b.onclick = () => { state.zoom = Number(b.dataset.scale); state.panX = 0; state.panY = 0; applyTransform(); };
+});
+el("btnZoomFit").onclick = fitView;
+el("btnOrient").onclick = () => { state.orient = state.orient === "vert" ? "horiz" : "vert"; updateModePresentation(); };
+el("crispCheck").onchange = e => { state.crisp = e.target.checked; renderStage(false); };
+el("alphaRange").oninput = e => { el("alphaVal").textContent = e.target.value + "%"; updateModePresentation(); };
+el("heatGain").onchange = () => { if (state.A && state.B) computeStatsAndHeat(lastBaseW, lastBaseH); updateModePresentation(); };
+
+document.querySelectorAll("[data-nudge]").forEach(b => {
+  b.onclick = () => {
+    const [dx, dy] = b.dataset.nudge.split(",").map(Number);
+    state.nudgeX += dx; state.nudgeY += dy;
+    el("nudgeVal").textContent = `dx=${state.nudgeX}, dy=${state.nudgeY} px`;
+    renderStage(false);
+  };
+});
+el("btnResetNudge").onclick = () => {
+  state.nudgeX = 0; state.nudgeY = 0;
+  el("nudgeVal").textContent = "dx=0, dy=0 px";
+  renderStage(false);
+};
+
+// Pointer drag for split & pan + wheel zoom
+let dragMode = null; // 'split' | 'pan'
+let panStartX = 0, panStartY = 0, initPanX = 0, initPanY = 0;
+
+function updateSplitFromPointer(e) {
+  const rect = box.getBoundingClientRect();
+  if (state.orient === "vert") {
+    state.splitPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+  } else {
+    state.splitPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+  }
+  updateModePresentation();
+}
+
+viewport.addEventListener("contextmenu", e => e.preventDefault());
+viewport.addEventListener("pointerdown", e => {
+  if (!state.A && !state.B) return;
+  if (e.button === 2 || e.button === 1 || e.shiftKey || state.mode === "sbs" || state.mode === "overlay" || state.mode === "heat") {
+    dragMode = "pan";
+    panStartX = e.clientX; panStartY = e.clientY;
+    initPanX = state.panX; initPanY = state.panY;
+    viewport.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (state.mode === "split" && state.A && state.B) {
+    dragMode = "split";
+    updateSplitFromPointer(e);
+    viewport.setPointerCapture(e.pointerId);
+  } else if (state.mode === "flicker") {
+    state.flickerShowB = !state.flickerShowB;
+    updateModePresentation();
+  }
+});
+viewport.addEventListener("pointermove", e => {
+  if (dragMode === "split") updateSplitFromPointer(e);
+  else if (dragMode === "pan") {
+    state.panX = initPanX + (e.clientX - panStartX);
+    state.panY = initPanY + (e.clientY - panStartY);
+    applyTransform();
+  }
+});
+viewport.addEventListener("pointerup", () => { dragMode = null; });
+viewport.addEventListener("wheel", e => {
+  if (!state.A && !state.B) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  state.zoom = Math.max(0.15, Math.min(12, state.zoom * factor));
+  applyTransform();
+}, { passive: false });
+
+// Keyboard shortcuts
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (state.mode !== "flicker") {
+      document.querySelector('[data-mode="flicker"]').click();
+    } else {
+      state.flickerShowB = !state.flickerShowB;
+      updateModePresentation();
+    }
+  } else if (e.key === "1") document.querySelector('[data-mode="split"]').click();
+  else if (e.key === "2") document.querySelector('[data-mode="overlay"]').click();
+  else if (e.key === "3") document.querySelector('[data-mode="flicker"]').click();
+  else if (e.key === "4") document.querySelector('[data-mode="heat"]').click();
+  else if (e.key === "5") document.querySelector('[data-mode="sbs"]').click();
+  else if (e.key.toLowerCase() === "x") el("btnSwap").click();
+  else if (e.key === "ArrowLeft" || e.key.toLowerCase() === "q") el("btnPrevQ").click();
+  else if (e.key === "ArrowRight" || e.key.toLowerCase() === "w") el("btnNextQ").click();
+});
+
+updateSlotUI("A");
+updateSlotUI("B");
+</script>
+</body>
+</html>
